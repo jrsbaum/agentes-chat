@@ -1,0 +1,52 @@
+# agentes.chat — Render Free MVP blueprint (review before apply).
+# Intent: demo / preview only. Not for stable production (512 MB, hibernate 15m,
+# ephemeral FS, Free Postgres 1 GB / 30-day expiry, no backups).
+#
+# Does not create paid disks or S3. Uploaded files land in Postgres when FILES_DIR
+# and S3_* are unset (SELF_HOSTING.md "Files").
+#
+# Apply later from the Render Dashboard → New → Blueprint (no push/deploy from here).
+
+services:
+  - type: web
+    name: agentes
+    runtime: image
+    image:
+      url: ghcr.io/agentes-chat/agentes:latest
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: agentes-db
+          property: connectionString
+      - key: AGENTES_SECRET
+        generateValue: true
+      # Exact public origin people open (https://….onrender.com). Set in the Blueprint
+      # create flow after Render assigns the service URL; sign-in fails on mismatch.
+      - key: PUBLIC_URL
+        sync: false
+      # Closed after the first account (SELF_HOSTING.md Sign-up / Coolify README §5).
+      - key: ALLOW_SIGNUP
+        value: "false"
+      - key: TELEMETRY
+        value: "off"
+      - key: FEEDBACK_RELAY
+        value: "false"
+      - key: RUN_MIGRATIONS_ON_BOOT
+        value: "true"
+      # Optional: SHA-256 hex of a one-time token. Then only
+      #   ${PUBLIC_URL}/owner#claim=<token>
+      # can create the first account (SELF_HOSTING.md Sign-up). Leave empty to allow
+      # the first open sign-up to become owner, then signup stays closed.
+      - key: OWNER_CLAIM_SHA256
+        sync: false
+      # Intentionally omitted: FILES_DIR (ephemeral on Free), S3_* (paid/external).
+
+databases:
+  - name: agentes-db
+    plan: free
+    databaseName: agentes
+    user: agentes
+    # pgvector is supported on Render Postgres 13+ (CREATE EXTENSION vector on first migrate).
+    postgresMajorVersion: "16"
