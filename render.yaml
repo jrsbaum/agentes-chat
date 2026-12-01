@@ -6,10 +6,16 @@
 # and S3_* are unset (SELF_HOSTING.md "Files").
 #
 # Apply later from the Render Dashboard → New → Blueprint (no push/deploy from here).
+#
+# Before apply, fill both sync:false vars in the Blueprint create flow:
+#   PUBLIC_URL          = exact https://….onrender.com origin people will open
+#                         (no trailing slash; must match the service URL or sign-in fails)
+#   OWNER_CLAIM_SHA256  = SHA-256 hex of a strong random one-time token
+#                         (do NOT leave empty — empty lets any first visitor become owner)
 
 services:
   - type: web
-    name: agentes
+    name: norwe-agentes-chat-mvp
     runtime: image
     image:
       url: ghcr.io/agentes-chat/agentes:latest
@@ -18,12 +24,13 @@ services:
     envVars:
       - key: DATABASE_URL
         fromDatabase:
-          name: agentes-db
+          name: norwe-agentes-chat-mvp-db
           property: connectionString
       - key: AGENTES_SECRET
         generateValue: true
-      # Exact public origin people open (https://….onrender.com). Set in the Blueprint
-      # create flow after Render assigns the service URL; sign-in fails on mismatch.
+      # REQUIRED before apply: exact public origin, e.g. https://norwe-agentes-chat-mvp.onrender.com
+      # (scheme + host only, no path/trailing slash). Predict from the web service name, or set
+      # after Render shows the URL and re-sync — mismatch breaks sign-in / cookies / WS.
       - key: PUBLIC_URL
         sync: false
       # Closed after the first account (SELF_HOSTING.md Sign-up / Coolify README §5).
@@ -35,18 +42,21 @@ services:
         value: "false"
       - key: RUN_MIGRATIONS_ON_BOOT
         value: "true"
-      # Optional: SHA-256 hex of a one-time token. Then only
-      #   ${PUBLIC_URL}/owner#claim=<token>
-      # can create the first account (SELF_HOSTING.md Sign-up). Leave empty to allow
-      # the first open sign-up to become owner, then signup stays closed.
+      # REQUIRED before apply: SHA-256 (64 hex) of a strong random one-time token.
+      #   token=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')
+      #   printf %s "$token" | openssl dgst -sha256 | sed 's/^.*= //'
+      # Then only ${PUBLIC_URL}/owner#claim=<token> creates the first account.
+      # Do NOT leave empty: without it, any first visitor who signs up becomes owner.
       - key: OWNER_CLAIM_SHA256
         sync: false
       # Intentionally omitted: FILES_DIR (ephemeral on Free), S3_* (paid/external).
 
 databases:
-  - name: agentes-db
+  - name: norwe-agentes-chat-mvp-db
     plan: free
     databaseName: agentes
     user: agentes
-    # pgvector is supported on Render Postgres 13+ (CREATE EXTENSION vector on first migrate).
-    postgresMajorVersion: "16"
+    # Private only: web reaches Postgres over Render's private network via DATABASE_URL.
+    ipAllowList: []
+    # Match upstream docker-compose (pgvector/pgvector …-pg18). Render supports pgvector on 13+.
+    postgresMajorVersion: "18"
