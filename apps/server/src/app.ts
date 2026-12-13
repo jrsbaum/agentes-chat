@@ -195,6 +195,46 @@ export function createApp(options: AppOptions) {
 
   if (options.services) {
     const { auth, db } = options.services;
+    // Explicitly enabled only on the local development instance. Keep QR bytes out of chat history.
+    const pairingKey = process.env.HUBZAP_LOCAL_TOKEN;
+    if (options.services.config.NODE_ENV === "development" && pairingKey && process.env.HUBZAP_LOCAL_OWNER) {
+      api.post("/local-hubzap/:action", async (c) => {
+        c.header("Cache-Control", "no-store");
+        if (c.req.header("origin") !== "http://localhost:5173") return c.body(null, 403);
+        const session = await auth.api.getSession({ headers: c.req.raw.headers, query: { disableCookieCache: true } });
+        if (!session || session.user.id !== process.env.HUBZAP_LOCAL_OWNER) return c.body(null, 403);
+        const action = c.req.param("action");
+        if (action !== "status" && action !== "pair") return c.body(null, 404);
+        const pair = action === "pair";
+        if (pair && c.req.header("x-confirm-pairing") !== "yes") return c.body(null, 403);
+        try {
+          const response = await fetch("https://hubzap.internal/mcp/hubzap", {
+            method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+            headers: { Authorization: `Bearer ${pairingKey}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+              params: { name: pair ? "send_hubzap_pairing_link" : "get_hubzap_connection_status", arguments: {} } }),
+          });
+          if (!response.ok) return c.body(null, 502);
+          const { result } = await response.json() as { result: { isError: boolean; content: { text: string }[] } };
+          if (result.isError) return c.body(null, 409);
+          const info = JSON.parse(result.content[0].text);
+          if (!pair || info.connected) return c.json({ connected: info.connected, prompt: info.onboardingPrompt });
+          const link = new URL(info.onboardingUrl);
+          if (link.origin !== "https://hubzap.localhost" || !link.hash) return c.body(null, 502);
+          const qr = await fetch("https://hubzap.internal/hubzap/onboarding/qr", {
+            redirect: "error", signal: AbortSignal.timeout(20000),
+            headers: { Authorization: `Bearer ${link.hash.slice(1)}` },
+          });
+          if (!qr.ok) return c.body(null, 502);
+          const data = await qr.json() as { connected: boolean; qrImage?: string };
+          if (data.connected) return c.json({ connected: true });
+          if (!data.qrImage?.startsWith("data:image/png;base64,")) return c.body(null, 502);
+          return c.json({ connected: false, image: data.qrImage });
+        } catch {
+          return c.body(null, 502);
+        }
+      });
+    }
     const handleAuth = authHandler(auth, db);
     const serverError = signInPageUrl({ error: "server_error" });
     api.on(["GET", "POST"], "/auth/*", async (c) => {

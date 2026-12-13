@@ -383,6 +383,8 @@ import { FailedRunFix, KeyGuardDialog, NoAiBanner, NoAiCard, useNoAiAutoOpen } f
 import { useNotificationOpener } from "@/components/NotificationOpen";
 import { useNewAgent } from "@/components/new-agent/new-agent-context";
 import { OpensAgent } from "@/components/OpensAgent";
+import { LocalWhatsApp } from "@/chat/LocalWhatsApp";
+import { HubzapPairing } from "@/chat/HubzapPairing";
 import { useOrg } from "@/components/org-context";
 import { AuthorStatus } from "@/components/Presence";
 import { ProfileTrigger } from "@/components/ProfileCard";
@@ -3257,6 +3259,8 @@ function ChannelView({
                         )}
                         <div className="channel__composer">
                           {chrome?.composerSky}
+                          {import.meta.env.DEV && agentDm && org.id === import.meta.env.VITE_HUBZAP_ORG_ID &&
+                            chrome?.dmAgentId === import.meta.env.VITE_HUBZAP_AGENT_ID && <LocalWhatsApp />}
                           {!chrome?.intro && !org.deletion && (
                             <NoAiBanner agentIds={channelAgents.map((a) => a.id)} dmAgentId={chrome?.dmAgentId} />
                           )}
@@ -5341,6 +5345,10 @@ export const TimelineMessage = memo(function TimelineMessage({
                   </ClippedBody>
                 </MessageText>
               )}
+              {import.meta.env.DEV && !readOnly && !live && m.author.type === "agent" && m.author.id &&
+                body.includes("https://hubzap.localhost/hubzap-onboarding.html#") && (
+                  <HubzapPairing channelId={m.channelId} authorId={m.author.id} body={body} />
+                )}
               {choiceReply && <ChoiceReply body={body} meta={m.meta} />}
               {media && <ChatMedia media={media} />}
               {voice && <ChatVoice message={m} voice={voice} />}
